@@ -107,6 +107,11 @@ const deviceSchema = new mongoose.Schema(
       default: "ON",
     },
 
+    turnedOnAt: {
+      type: Date,
+      default: null,
+    },
+
     wifiSSID: {
       type: String,
       trim: true,

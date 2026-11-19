@@ -1,5 +1,6 @@
 const Device = require("../models/Device");
 const Reading = require("../models/Reading");
+const User = require("../models/User");
 const { clearAutoOffTimer } = require("../services/alertService");
 const { normalizePhoneNumber, sendSmsAlert } = require("../utils/notify");
 const { getRatePerKWh } = require("../utils/tariff");
@@ -123,6 +124,12 @@ const createDevice = async (req, res) => {
 // Get all devices belonging to logged-in user enriched with real-time telemetry
 const getDevices = async (req, res) => {
   try {
+    const user = await User.findById(req.user.userId).select("ratePerKWh").lean();
+    const userRate =
+      user && Number.isFinite(user.ratePerKWh) && user.ratePerKWh >= 0
+        ? user.ratePerKWh
+        : getRatePerKWh();
+
     const devices = await Device.find({
       owner: req.user.userId,
     }).sort({
@@ -186,21 +193,33 @@ const getDevices = async (req, res) => {
 
         const activeEnergyKWh = Math.max(Number(device.dailyEnergyKWh || 0), deviceEnergyKWh);
         const isOnline = !!(device.lastSeen && new Date(device.lastSeen) >= twoMinutesAgo);
+        const isRecentReading = !!(latestReading && latestReading.timestamp && new Date(latestReading.timestamp) >= twoMinutesAgo);
+        const readingAfterTurnOn = !!(
+          latestReading &&
+          (!device.turnedOnAt || new Date(latestReading.timestamp) >= new Date(device.turnedOnAt))
+        );
+
+        const isHardwareActive = !!(
+          device.powerState === "ON" &&
+          isOnline &&
+          isRecentReading &&
+          readingAfterTurnOn
+        );
 
         const devObj = device.toObject ? device.toObject() : device;
         return {
           ...devObj,
           wifiPassword: undefined,
-          ratePerKWh: getRatePerKWh(),
+          ratePerKWh: userRate,
           isOnline,
           status: isOnline ? "online" : "offline",
-          currentPowerW: latestReading && device.powerState === "ON" ? Number(latestReading.power) : 0,
+          currentPowerW: isHardwareActive ? Number(latestReading.power) || 0 : 0,
           energyKWh: Number(activeEnergyKWh.toFixed(4)),
           dailyEnergyKWh: Number(activeEnergyKWh.toFixed(4)),
-          voltage: latestReading ? Number(latestReading.voltage || 0) : 0,
-          current: latestReading && device.powerState === "ON" ? Number(latestReading.current || 0) : 0,
-          frequency: latestReading && latestReading.frequency ? Number(latestReading.frequency) : (latestReading ? 50.0 : 0),
-          powerFactor: latestReading && latestReading.powerFactor ? Number(latestReading.powerFactor) : (latestReading ? 1.0 : 0),
+          voltage: isOnline && latestReading ? Number(latestReading.voltage || 0) : 0,
+          current: isHardwareActive ? Number(latestReading.current || 0) : 0,
+          frequency: isOnline && latestReading && latestReading.frequency ? Number(latestReading.frequency) : 0,
+          powerFactor: isOnline && latestReading && latestReading.powerFactor ? Number(latestReading.powerFactor) : 0,
         };
       })
     );
@@ -223,6 +242,12 @@ const getDevices = async (req, res) => {
 const getDeviceById = async (req, res) => {
   try {
     const { deviceId } = req.params;
+
+    const user = await User.findById(req.user.userId).select("ratePerKWh").lean();
+    const userRate =
+      user && Number.isFinite(user.ratePerKWh) && user.ratePerKWh >= 0
+        ? user.ratePerKWh
+        : getRatePerKWh();
 
     const device = await Device.findOne({
       deviceId,
@@ -272,21 +297,33 @@ const getDeviceById = async (req, res) => {
 
     const activeEnergyKWh = Math.max(Number(device.dailyEnergyKWh || 0), deviceEnergyKWh);
     const isOnline = !!(device.lastSeen && new Date(device.lastSeen) >= twoMinutesAgo);
+    const isRecentReading = !!(latestReading && latestReading.timestamp && new Date(latestReading.timestamp) >= twoMinutesAgo);
+    const readingAfterTurnOn = !!(
+      latestReading &&
+      (!device.turnedOnAt || new Date(latestReading.timestamp) >= new Date(device.turnedOnAt))
+    );
+
+    const isHardwareActive = !!(
+      device.powerState === "ON" &&
+      isOnline &&
+      isRecentReading &&
+      readingAfterTurnOn
+    );
 
     const devObj = device.toObject ? device.toObject() : device;
     const enrichedDevice = {
       ...devObj,
       wifiPassword: undefined,
-      ratePerKWh: getRatePerKWh(),
+      ratePerKWh: userRate,
       isOnline,
       status: isOnline ? "online" : "offline",
-      currentPowerW: latestReading && device.powerState === "ON" ? Number(latestReading.power) : 0,
+      currentPowerW: isHardwareActive ? Number(latestReading.power) || 0 : 0,
       energyKWh: Number(activeEnergyKWh.toFixed(4)),
       dailyEnergyKWh: Number(activeEnergyKWh.toFixed(4)),
-      voltage: latestReading ? Number(latestReading.voltage || 0) : 0,
-      current: latestReading && device.powerState === "ON" ? Number(latestReading.current || 0) : 0,
-      frequency: latestReading && latestReading.frequency ? Number(latestReading.frequency) : (latestReading ? 50.0 : 0),
-      powerFactor: latestReading && latestReading.powerFactor ? Number(latestReading.powerFactor) : (latestReading ? 1.0 : 0),
+      voltage: isOnline && latestReading ? Number(latestReading.voltage || 0) : 0,
+      current: isHardwareActive ? Number(latestReading.current || 0) : 0,
+      frequency: isOnline && latestReading && latestReading.frequency ? Number(latestReading.frequency) : 0,
+      powerFactor: isOnline && latestReading && latestReading.powerFactor ? Number(latestReading.powerFactor) : 0,
     };
 
     return res.status(200).json({
@@ -509,9 +546,14 @@ const turnOffDevice = async (req, res) => {
 
     clearAutoOffTimer(device._id);
 
+    const devObj = device.toObject ? device.toObject() : device;
     return res.status(200).json({
       message: `${device.name} turned OFF successfully.`,
-      device,
+      device: {
+        ...devObj,
+        currentPowerW: 0,
+        current: 0,
+      },
     });
   } catch (error) {
     console.error("Turn off device error:", error);
@@ -539,6 +581,7 @@ const turnOnDevice = async (req, res) => {
     }
 
     device.powerState = "ON";
+    device.turnedOnAt = new Date();
     device.autoOffDueToLimit = false;
     device.powerAlertActive = false;
     clearAutoOffTimer(device._id);
@@ -546,9 +589,14 @@ const turnOnDevice = async (req, res) => {
 
     await device.save();
 
+    const devObj = device.toObject ? device.toObject() : device;
     return res.status(200).json({
       message: `${device.name} turned ON successfully.`,
-      device,
+      device: {
+        ...devObj,
+        currentPowerW: 0,
+        current: 0,
+      },
     });
   } catch (error) {
     console.error("Turn on device error:", error);

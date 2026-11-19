@@ -1,11 +1,18 @@
 const Reading = require("../models/Reading");
 const Device = require("../models/Device");
+const User = require("../models/User");
 const { calculateTariff } = require("../utils/tariff");
 
 // Calculate energy and cost for a device
 const getDeviceEnergy = async (req, res) => {
   try {
     const { deviceId } = req.params;
+
+    const user = await User.findById(req.user.userId).select("ratePerKWh").lean();
+    const userRate =
+      user && Number.isFinite(user.ratePerKWh) && user.ratePerKWh >= 0
+        ? user.ratePerKWh
+        : undefined;
 
     // Make sure the logged-in user owns this device
     const device = await Device.findOne({
@@ -34,7 +41,7 @@ const getDeviceEnergy = async (req, res) => {
       .lean();
 
     if (readings.length < 2) {
-      const tariff = calculateTariff(0);
+      const tariff = calculateTariff(0, userRate);
       return res.status(200).json({
         deviceId,
         date: startOfDay.toISOString().split("T")[0],
@@ -92,7 +99,7 @@ const getDeviceEnergy = async (req, res) => {
       totalEnergyKWh.toFixed(4)
     );
 
-    const tariff = calculateTariff(totalEnergyKWh);
+    const tariff = calculateTariff(totalEnergyKWh, userRate);
 
     return res.status(200).json({
       deviceId,

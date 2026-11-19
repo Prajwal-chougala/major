@@ -26,3 +26,13 @@ test("tariff estimates use configured flat rate and return INR contract fields",
     }
   }
 });
+
+test("tariff estimates support custom user-provided ratePerKWh", () => {
+  const result = calculateTariff(3.5, 12.5);
+  assert.equal(result.ratePerKWh, 12.5);
+  assert.equal(result.ratePerUnit, 12.5);
+  assert.equal(result.units, 3.5);
+  assert.equal(result.dailyCost, 43.75);
+  assert.equal(result.projectedMonthlyCost, 1312.5);
+  assert.equal(result.currency, "₹");
+});

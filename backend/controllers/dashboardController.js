@@ -1,10 +1,17 @@
 const Device = require("../models/Device");
 const Reading = require("../models/Reading");
+const User = require("../models/User");
 const { calculateTariff } = require("../utils/tariff");
 
 const getDashboard = async (req, res) => {
   try {
     const userId = req.user.userId;
+
+    const user = await User.findById(userId).select("ratePerKWh").lean();
+    const userRate =
+      user && Number.isFinite(user.ratePerKWh) && user.ratePerKWh >= 0
+        ? user.ratePerKWh
+        : undefined;
 
     // Get only this user's devices
     const devices = await Device.find({
@@ -12,7 +19,7 @@ const getDashboard = async (req, res) => {
     }).lean();
 
     if (devices.length === 0) {
-      const tariff = calculateTariff(0);
+      const tariff = calculateTariff(0, userRate);
       return res.status(200).json({
         totalEnergyKWh: 0,
         totalUnits: 0,
@@ -115,7 +122,8 @@ const getDashboard = async (req, res) => {
         new Date(device.lastSeen) >= twoMinutesAgo &&
         latestReading &&
         latestReading.timestamp &&
-        new Date(latestReading.timestamp) >= twoMinutesAgo
+        new Date(latestReading.timestamp) >= twoMinutesAgo &&
+        (!device.turnedOnAt || new Date(latestReading.timestamp) >= new Date(device.turnedOnAt))
       );
 
       const deviceRealTimePowerW = isHardwareActive ? Number(latestReading.power) || 0 : 0;
@@ -182,6 +190,7 @@ const getDashboard = async (req, res) => {
         dailyEnergyKWh: Number(
           activeEnergyKWh.toFixed(4)
         ),
+        ratePerKWh: userRate || 8,
         voltage: isHardwareActive && latestReading ? Number(latestReading.voltage || 0) : 0,
         current: isHardwareActive && latestReading ? Number(latestReading.current || 0) : 0,
         frequency: isHardwareActive && latestReading && latestReading.frequency ? Number(latestReading.frequency) : (isHardwareActive ? 50.0 : 0),
@@ -203,7 +212,7 @@ const getDashboard = async (req, res) => {
 
     const offlineDevices = devices.length - activeDevices;
 
-    const tariff = calculateTariff(totalEnergyKWh);
+    const tariff = calculateTariff(totalEnergyKWh, userRate);
 
     // Find the latest reading across all devices for live telemetry cards
     let latestSystemReading = null;

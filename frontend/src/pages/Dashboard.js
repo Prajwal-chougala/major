@@ -8,7 +8,7 @@ import Graph from "../components/Graph";
 // Visible arc is 3/4 of that: 251
 const GAUGE_ARC = 251;
 const GAUGE_TOTAL = 339.29;
-// Assume max capacity of 20 kW for a home grid
+// Max capacity scale for residential load visualization
 const MAX_CAPACITY_KW = 20;
 
 function Dashboard() {
@@ -25,7 +25,7 @@ function Dashboard() {
   const [thresholdInput, setThresholdInput] = useState('');
 
   useEffect(() => {
-    // Initial load: fetch real chart history first
+    // Initial load: fetch real chart history
     const initChart = async () => {
       try {
         const chartRes = await API.get('/power/chart');
@@ -38,7 +38,7 @@ function Dashboard() {
           setChartHistory(chartData.slice(-30));
         }
       } catch (e) {
-        // ignore, will build chart from live polling
+        // will build chart from live polling
       }
     };
 
@@ -83,7 +83,7 @@ function Dashboard() {
         });
       });
 
-      // Append live point to chart (power in W, continuous energy in kWh)
+      // Append live telemetry point (power in W, energy in kWh)
       const now = Date.now();
       const latestPowerW = (data?.currentPowerKW || 0) * 1000;
       const latestEnergyKWh = data?.totalEnergyKWh || 0;
@@ -97,7 +97,7 @@ function Dashboard() {
 
       setLoading(false);
     } catch (error) {
-      console.log(error);
+      console.error("Dashboard error:", error);
       setLoading(false);
     }
   };
@@ -125,7 +125,7 @@ function Dashboard() {
 
     setDevices(prev => prev.map(d =>
       d.deviceId === deviceId
-        ? { ...d, powerState: targetState }
+        ? { ...d, powerState: targetState, currentPowerW: 0 }
         : d
     ));
 
@@ -138,7 +138,7 @@ function Dashboard() {
       }
 
       if (res?.data?.device) {
-        setDevices(prev => prev.map(d => d.deviceId === deviceId ? { ...d, powerState: res.data.device.powerState } : d));
+        setDevices(prev => prev.map(d => d.deviceId === deviceId ? { ...d, ...res.data.device, powerState: res.data.device.powerState, currentPowerW: res.data.device.currentPowerW ?? 0 } : d));
       }
     } catch (e) {
       console.error("Failed to toggle device", e);
@@ -170,8 +170,11 @@ function Dashboard() {
   if (loading) {
     return (
       <Layout>
-        <div className="flex justify-center items-center h-screen bg-slate-50 text-[#0EA5E9]">
-          <span className="material-symbols-outlined animate-spin text-4xl">sync</span>
+        <div className="flex justify-center items-center h-[calc(100vh-4rem)] bg-slate-50 dark:bg-slate-950 text-[#0EA5E9]">
+          <div className="flex flex-col items-center gap-3">
+            <span className="material-symbols-outlined animate-spin text-4xl">sync</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">Loading Telemetry...</span>
+          </div>
         </div>
       </Layout>
     );
@@ -179,76 +182,141 @@ function Dashboard() {
 
   return (
     <Layout>
-      <div className="bg-slate-50 font-body-md text-slate-800 min-h-screen p-6">
-        <div className="flex flex-col w-full gap-section-gap">
+      <div className="bg-slate-50 dark:bg-slate-950 font-body-md text-slate-800 dark:text-slate-100 min-h-screen p-4 sm:p-6 lg:p-8 transition-colors duration-200">
+        <div className="flex flex-col w-full gap-6 sm:gap-8 max-w-7xl mx-auto">
+
+          {/* ── ESP32 Hardware Status Banner (when disconnected) ── */}
+          {devices.length > 0 && deviceCounts.hardware === 0 && (
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/40 p-4 sm:p-5 text-amber-800 dark:text-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+              <div className="flex items-start sm:items-center gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                  <span className="material-symbols-outlined text-[24px]">sensors_off</span>
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-sm sm:text-base text-amber-900 dark:text-amber-200">
+                      ESP32 Microcontroller Disconnected
+                    </h3>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-200/60 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200">
+                      Hardware Offline
+                    </span>
+                  </div>
+                  <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5 leading-relaxed">
+                    No active telemetry received from the ESP32 hardware in the last 2 minutes. Live watts and PZEM-004T sensor streams are paused until the board reconnects to Wi-Fi.
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/devices"
+                className="self-start sm:self-auto px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-colors shrink-0 flex items-center gap-1.5 shadow-sm"
+              >
+                <span>View Hardware Nodes</span>
+                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </Link>
+            </div>
+          )}
 
           {/* ── Device Summary Bar ── */}
-          <div className="grid grid-cols-3 gap-4">
-            {/* Online Devices */}
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex items-center gap-4 shadow-sm">
-              <div className="w-10 h-10 rounded-full bg-green-50 border border-green-100 flex items-center justify-center text-green-600">
-                <span className="material-symbols-outlined text-[20px]">wifi</span>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {/* ESP32 Hardware Status */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 sm:gap-4 shadow-sm hover:shadow transition-all">
+              <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center flex-shrink-0 border ${
+                deviceCounts.hardware > 0 
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-100 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400' 
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400'
+              }`}>
+                <span className="material-symbols-outlined text-[22px]">
+                  {deviceCounts.hardware > 0 ? 'sensors' : 'sensors_off'}
+                </span>
               </div>
-              <div>
-                <div className="font-label-caps text-[10px] text-slate-400 font-bold uppercase tracking-wider">Online Devices</div>
-                <div className="text-2xl text-slate-900 font-bold">{deviceCounts.active}</div>
+              <div className="min-w-0">
+                <div className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider">ESP32 Hardware</div>
+                <div className={`text-xl sm:text-2xl font-extrabold font-mono flex items-center gap-1.5 ${
+                  deviceCounts.hardware > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                }`}>
+                  {deviceCounts.hardware > 0 ? 'ONLINE' : 'OFFLINE'}
+                </div>
+                <div className="text-[10px] text-slate-400 font-medium">
+                  {deviceCounts.hardware} of {deviceCounts.total} transmitting
+                </div>
               </div>
             </div>
-            {/* Offline Devices */}
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex items-center gap-4 shadow-sm">
-              <div className="w-10 h-10 rounded-full bg-red-50 border border-red-100 flex items-center justify-center text-red-500">
-                <span className="material-symbols-outlined text-[20px]">wifi_off</span>
+
+            {/* Active Loads (Powered ON in app) */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 sm:gap-4 shadow-sm hover:shadow transition-all">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-100 dark:border-sky-800 flex items-center justify-center text-[#0EA5E9] flex-shrink-0">
+                <span className="material-symbols-outlined text-[22px]">power</span>
               </div>
-              <div>
-                <div className="font-label-caps text-[10px] text-slate-400 font-bold uppercase tracking-wider">Offline Devices</div>
-                <div className="text-2xl text-slate-900 font-bold">{deviceCounts.offline}</div>
+              <div className="min-w-0">
+                <div className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider">Active Loads</div>
+                <div className="text-xl sm:text-2xl text-slate-900 dark:text-white font-extrabold font-mono">{deviceCounts.active}</div>
+                <div className="text-[10px] text-slate-400 font-medium">Switched ON in app</div>
               </div>
             </div>
-            {/* Total Devices */}
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex items-center gap-4 shadow-sm">
-              <div className="w-10 h-10 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#35259B]">
-                <span className="material-symbols-outlined text-[20px]">devices</span>
+
+            {/* Standby Nodes */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 sm:gap-4 shadow-sm hover:shadow transition-all">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-400 flex-shrink-0">
+                <span className="material-symbols-outlined text-[22px]">power_off</span>
               </div>
-              <div>
-                <div className="font-label-caps text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Devices</div>
-                <div className="text-2xl text-slate-900 font-bold">{deviceCounts.total}</div>
+              <div className="min-w-0">
+                <div className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider">Standby Loads</div>
+                <div className="text-xl sm:text-2xl text-slate-900 dark:text-white font-extrabold font-mono">{deviceCounts.offline}</div>
+                <div className="text-[10px] text-slate-400 font-medium">Relay off in standby</div>
+              </div>
+            </div>
+
+            {/* Total Registered */}
+            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 sm:gap-4 shadow-sm hover:shadow transition-all">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-800 flex items-center justify-center text-[#35259B] dark:text-[#87CEEB] flex-shrink-0">
+                <span className="material-symbols-outlined text-[22px]">devices</span>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[10px] sm:text-xs text-slate-400 dark:text-slate-500 font-bold uppercase tracking-wider">Total Registered</div>
+                <div className="text-xl sm:text-2xl text-slate-900 dark:text-white font-extrabold font-mono">{deviceCounts.total}</div>
+                <div className="text-[10px] text-slate-400 font-medium">Configured appliances</div>
               </div>
             </div>
           </div>
 
           {/* ── Top Row: Main Stats & Vis ── */}
-          <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter">
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Col: Primary Energy Load */}
             <div className="lg:col-span-4 flex flex-col gap-4">
-              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 relative overflow-hidden group hover:shadow-lg transition-all duration-500">
-                <div className="absolute inset-0 bg-gradient-to-br from-indigo-50/20 to-sky-50/20 opacity-50"></div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 relative overflow-hidden group hover:shadow-lg transition-all duration-300">
+                <div className="absolute inset-0 bg-gradient-to-br from-[#35259B]/5 via-transparent to-[#0EA5E9]/5 opacity-60"></div>
                 <div className="relative z-10 flex flex-col h-full">
-                  <div className="flex justify-between items-start mb-8">
+                  <div className="flex justify-between items-start mb-6">
                     <div>
-                      <h2 className="font-title-md text-title-md text-slate-900 font-bold">
-                        Current Load
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                        Current Grid Load
                       </h2>
-                      <p className="font-data-mono text-xs text-slate-400 mt-1 uppercase tracking-widest font-bold">
-                        {deviceCounts.total > 0 ? `${deviceCounts.total} device${deviceCounts.total !== 1 ? 's' : ''} registered` : 'No devices'}
+                      <p className="font-mono text-xs text-slate-400 dark:text-slate-500 mt-0.5 uppercase tracking-wider font-semibold">
+                        {deviceCounts.total > 0 ? `${deviceCounts.total} appliance${deviceCounts.total !== 1 ? 's' : ''} monitored` : 'No devices configured'}
                       </p>
                     </div>
-                    <span className="material-symbols-outlined text-electric-blue animate-pulse">
-                      sensors
+                    <span className="p-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 text-[#0EA5E9] border border-sky-100 dark:border-sky-800">
+                      <span className="material-symbols-outlined text-[20px] animate-pulse">
+                        sensors
+                      </span>
                     </span>
                   </div>
-                  <div className="flex-1 flex flex-col items-center justify-center relative">
+
+                  <div className="flex-1 flex flex-col items-center justify-center relative py-2">
                     {/* Dynamic SVG Gauge */}
-                    <svg className="w-48 h-48 transform -rotate-90" viewBox="0 0 120 120">
+                    <svg className="w-44 h-44 sm:w-48 sm:h-48 transform -rotate-90" viewBox="0 0 120 120">
                       <defs>
                         <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
                           <stop offset="0%" stopColor="#35259B" />
+                          <stop offset="50%" stopColor="#2143B8" />
                           <stop offset="100%" stopColor="#0EA5E9" />
                         </linearGradient>
                       </defs>
                       {/* Track */}
                       <circle
                         cx="60" cy="60" fill="none" r="54"
-                        stroke="#e2e8f0"
+                        stroke="currentColor"
+                        className="text-slate-100 dark:text-slate-800"
                         strokeDasharray={`${GAUGE_ARC} ${GAUGE_TOTAL}`}
                         strokeWidth="8.5"
                       />
@@ -259,24 +327,25 @@ function Dashboard() {
                         strokeDasharray={`${gaugeFill} ${gaugeEmpty}`}
                         strokeLinecap="round"
                         strokeWidth="8.5"
-                        className="drop-shadow-[0_0_15px_rgba(14,165,233,0.3)] transition-all duration-1000"
+                        className="drop-shadow-[0_0_12px_rgba(14,165,233,0.35)] transition-all duration-1000"
                       />
                     </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                      <div className="font-display-lg text-display-lg bg-clip-text text-transparent bg-brand-gradient font-black">
-                        {currentKW.toFixed(1)}
-                        <span className="text-2xl ml-1 font-title-md text-slate-500 font-bold">kW</span>
+
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <div className="text-3xl sm:text-4xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-[#35259B] via-[#2143B8] to-[#0EA5E9] font-mono">
+                        {currentKW.toFixed(2)}
+                        <span className="text-lg ml-1 font-bold text-slate-500 dark:text-slate-400 font-sans">kW</span>
                       </div>
                       {vsAvgPct !== null ? (
-                        <div className={`font-label-caps ${vsAvgPct >= 0 ? 'text-red-600 bg-red-50 border-red-200/50' : 'text-green-600 bg-green-50 border-green-200/50'} border px-2.5 py-1 rounded-full text-[10px] mt-3 uppercase tracking-[0.1em] flex items-center gap-1 font-bold`}>
-                          <span className="material-symbols-outlined text-[14px]">
+                        <div className={`mt-2 font-mono ${vsAvgPct >= 0 ? 'text-amber-600 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800' : 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'} border px-2.5 py-0.5 rounded-full text-[10px] uppercase tracking-wider flex items-center gap-1 font-bold`}>
+                          <span className="material-symbols-outlined text-[13px]">
                             {vsAvgPct >= 0 ? 'arrow_upward' : 'arrow_downward'}
                           </span>
                           {Math.abs(vsAvgPct)}% vs avg
                         </div>
                       ) : (
-                        <div className="font-label-caps text-slate-400 bg-slate-50 border border-slate-200 px-2.5 py-1 rounded-full text-[10px] mt-3 uppercase tracking-[0.1em] font-bold">
-                          {insights?.totalEnergyKWh?.toFixed(2) || '0.00'} kWh today
+                        <div className="mt-2 text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-2.5 py-0.5 rounded-full text-[10px] uppercase tracking-wider font-mono font-bold">
+                          {insights?.totalEnergyKWh?.toFixed(3) || '0.000'} kWh today
                         </div>
                       )}
                     </div>
@@ -284,68 +353,80 @@ function Dashboard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-white rounded-2xl p-4 border border-slate-200/60 shadow-sm hover:border-[#35259B]/20 transition-all">
-                  <div className="font-label-caps text-slate-400 font-bold text-[10px] uppercase mb-2">Daily Peak</div>
-                  <div className="font-title-md text-title-md text-slate-900 font-bold flex items-baseline gap-1">
-                    {peakKW.toFixed(1)}
-                    <span className="font-data-mono text-xs text-slate-500 font-bold">kW</span>
+              {/* Daily Peak & Cost Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:border-[#35259B]/30 transition-all">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">Daily Peak Draw</div>
+                  <div className="text-2xl font-extrabold text-slate-900 dark:text-white font-mono flex items-baseline gap-1">
+                    {peakKW.toFixed(2)}
+                    <span className="text-xs text-slate-400 font-bold font-sans">kW</span>
                   </div>
-                  <div className="mt-1 text-[10px] font-bold text-slate-400 uppercase tracking-wide">
-                    {insights?.ratePerKWh ? `₹${insights.ratePerKWh}/kWh` : ''}
+                  <div className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    Tariff: ₹{insights?.ratePerKWh || 8}/kWh
                   </div>
                 </div>
-                <div className="bg-white rounded-2xl p-4 border border-slate-200/60 shadow-sm hover:border-[#0EA5E9]/20 transition-all flex flex-col justify-between">
+
+                <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-sm hover:border-[#0EA5E9]/30 transition-all flex flex-col justify-between">
                   <div>
-                    <div className="font-label-caps text-slate-400 font-bold text-[10px] uppercase mb-1">Today's Cost</div>
-                    <div className="font-title-md text-title-md text-slate-900 font-bold flex items-baseline gap-1">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1">Today's Cost</div>
+                    <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
                       ₹{Number(cost?.estimatedCost || 0).toFixed(2)}
                     </div>
                   </div>
-                  <div className="mt-2 pt-2 border-t border-slate-100">
-                    <div className="font-label-caps text-slate-400 font-bold text-[10px] uppercase mb-1">Est. Monthly</div>
-                    <div className="font-title-md text-title-md text-[#0EA5E9] font-bold flex items-baseline gap-1 text-sm">
+                  <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Est. 30 Days</span>
+                    <span className="font-mono font-bold text-[#0EA5E9]">
                       ₹{((cost?.estimatedCost || 0) * 30).toFixed(2)}
-                    </div>
+                    </span>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Right Col: Visual Centerpiece & Chart */}
+            {/* Right Col: Visual Centerpiece & Interactive Live Chart */}
             <div className="lg:col-span-8 flex flex-col gap-4">
-              <div className="relative w-full h-64 rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-white">
+              {/* Spatial Holographic Hero Banner */}
+              <div className="relative w-full h-56 sm:h-64 rounded-3xl overflow-hidden border border-slate-200/80 dark:border-slate-800 shadow-sm bg-slate-900">
                 <img
                   alt="Smart Home Holographic Visualization"
-                  className="w-full h-full object-cover opacity-90 rounded-2xl"
-                  src="/dashboard-hologram.jpg"
+                  className="w-full h-full object-cover opacity-80"
+                  src="/smart-home-hologram.jpg"
+                  onError={(e) => {
+                    if (!e.target.dataset.triedFallback) {
+                      e.target.dataset.triedFallback = 'true';
+                      e.target.src = '/dashboard-hologram.jpg';
+                    }
+                  }}
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent"></div>
-                <div className="absolute bottom-4 left-4 right-4 flex justify-between items-end">
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-transparent"></div>
+                <div className="absolute bottom-4 left-4 right-4 sm:bottom-6 sm:left-6 sm:right-6 flex flex-col sm:flex-row justify-between sm:items-end gap-3">
                   <div>
-                    <div className="font-label-caps text-label-caps text-sky-400 uppercase tracking-widest mb-1 flex items-center gap-2 font-bold">
+                    <div className="text-[11px] font-bold text-sky-400 uppercase tracking-widest mb-1 flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
-                      Live Node Sync
+                      Real-time Spatial Mapping
                     </div>
-                    <h3 className="font-title-md text-title-md text-white font-bold">
-                      Spatial Energy Mapping
+                    <h3 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">
+                      Appliance Telemetry Stream
                     </h3>
+                    <p className="text-xs text-slate-300 mt-1 hidden sm:block">
+                      Continuous hardware ingestion over encrypted REST and Wi-Fi
+                    </p>
                   </div>
                   <button
                     onClick={() => navigate('/monitoring')}
-                    className="px-4 py-2 bg-white/20 hover:bg-white text-white hover:text-slate-900 rounded-full backdrop-blur-md border border-white/40 transition-all font-label-caps text-label-caps uppercase flex items-center gap-2 font-bold"
+                    className="px-4 py-2 bg-white/20 hover:bg-white text-white hover:text-slate-950 rounded-full backdrop-blur-md border border-white/30 transition-all text-xs font-bold uppercase tracking-wider flex items-center gap-2 w-fit shadow-lg active:scale-95"
                   >
-                    Live Monitor
+                    <span>Full Telemetry</span>
                     <span className="material-symbols-outlined text-[16px]">open_in_new</span>
                   </button>
                 </div>
               </div>
 
-              {/* Interactive Area Chart - real data */}
-              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-sm flex-1">
+              {/* Interactive Live Consumption Chart */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm flex-1">
                 <Graph
                   data={chartHistory}
-                  title="Consumption Profile (Live)"
+                  title="Live Grid Power Profile"
                   colorHex="#0EA5E9"
                   defaultMetric="power"
                 />
@@ -353,97 +434,136 @@ function Dashboard() {
             </div>
           </section>
 
-          {/* ── Bottom Row: Active Devices ── */}
-          <section className="flex flex-col gap-6">
-            <div className="flex justify-between items-end border-b border-slate-200 pb-4">
+          {/* ── Bottom Row: Active Devices / Nodes ── */}
+          <section className="flex flex-col gap-4 sm:gap-6">
+            <div className="flex flex-col sm:flex-row justify-between sm:items-end border-b border-slate-200/80 dark:border-slate-800 pb-4 gap-2">
               <div>
-                <h2 className="font-headline-lg text-headline-lg text-slate-900 font-bold">
-                  Active Nodes
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                  Connected Appliance Nodes
                 </h2>
-                <p className="font-body-md text-body-md text-slate-500">
-                  Real-time appliance monitoring and control.
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                  Granular per-device relay control and real-time energy consumption
                 </p>
               </div>
-              <Link to="/devices" className="text-[#0EA5E9] hover:underline font-label-caps text-label-caps uppercase flex items-center gap-1 transition-all">
-                View All{" "}
+              <Link 
+                to="/devices" 
+                className="text-[#0EA5E9] hover:text-[#2143B8] dark:hover:text-sky-300 font-bold text-xs uppercase tracking-wider flex items-center gap-1 transition-colors w-fit"
+              >
+                <span>Manage All Devices</span>
                 <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {devices.map((device, index) => {
                 const energyThresholdKWh = device.powerLimit ? Number(device.powerLimit) : 0;
-                const currentWatts = device.currentPowerW || 0;
+                const isOnline = !!(device.isOnline || device.status === 'online');
+                const isRunning = device.powerState === 'ON';
+                const currentWatts = isRunning && isOnline ? Number(device.currentPowerW || 0) : 0;
                 const energyKWh = device.energyKWh || 0;
                 const icon = deviceIcons[index % deviceIcons.length];
                 const usagePct = energyThresholdKWh > 0 ? Math.min((energyKWh / energyThresholdKWh) * 100, 100) : 0;
 
                 return (
-                  <div key={device.deviceId} className="bg-white border border-slate-200/60 rounded-2xl p-5 hover:bg-slate-50 transition-all shadow-sm group">
-                    <div className="flex justify-between items-start mb-4">
-                      <div className={`w-10 h-10 rounded-full flex items-center justify-center border transition-all ${device.powerState === 'ON' ? 'bg-indigo-50 border-indigo-100 text-[#35259B] shadow-[0_0_15px_rgba(53,37,155,0.15)]' : 'bg-slate-100 border-slate-200 text-slate-500'}`}>
-                        <span className="material-symbols-outlined">{icon}</span>
+                  <div 
+                    key={device.deviceId} 
+                    className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-all shadow-sm flex flex-col justify-between group"
+                  >
+                    <div>
+                      <div className="flex justify-between items-start mb-3">
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center border transition-all ${
+                          isRunning 
+                            ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-100 dark:border-indigo-800 text-[#35259B] dark:text-[#87CEEB] shadow-sm' 
+                            : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400'
+                        }`}>
+                          <span className="material-symbols-outlined text-[20px]">{icon}</span>
+                        </div>
+
+                        {/* Relay Switch */}
+                        <label 
+                          className={`relative inline-flex items-center ${
+                            togglingIds[device.deviceId] ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                          }`}
+                          title={`Click to turn ${isRunning ? 'OFF' : 'ON'}`}
+                        >
+                          <input
+                            checked={isRunning}
+                            disabled={!!togglingIds[device.deviceId]}
+                            onChange={() => toggleDevice(device.deviceId, device.powerState)}
+                            className="sr-only peer"
+                            type="checkbox"
+                            aria-label={`Toggle power for ${device.name}`}
+                          />
+                          <div className="w-11 h-6 bg-slate-200 dark:bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-gradient-to-r peer-checked:from-[#35259B] peer-checked:to-[#0EA5E9] shadow-inner border border-slate-300 dark:border-slate-600"></div>
+                        </label>
                       </div>
-                      {/* Toggle */}
-                      <label className={`relative inline-flex items-center ${togglingIds[device.deviceId] ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
-                        <input
-                          checked={device.powerState === 'ON'}
-                          disabled={!!togglingIds[device.deviceId]}
-                          onChange={() => toggleDevice(device.deviceId, device.powerState)}
-                          className="sr-only peer"
-                          type="checkbox"
-                        />
-                        <div className="w-11 h-6 bg-slate-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#35259B] shadow-inner border border-slate-300"></div>
-                      </label>
-                    </div>
 
-                    <h4 className="font-title-md text-title-md text-slate-900 font-bold truncate">{device.name}</h4>
-
-                    {/* Real-time watts */}
-                    <div className="flex items-baseline gap-1 mt-1 mb-3">
-                      <span className={`font-data-mono text-lg font-bold ${device.powerState === 'ON' ? 'text-[#0EA5E9]' : 'text-slate-300'}`}>
-                        {device.powerState === 'ON' ? currentWatts.toFixed(1) : '0.0'}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-400">W</span>
-                    </div>
-
-                    {/* Energy + status row */}
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-label-caps text-[9px] text-slate-400 font-bold uppercase">Today's Energy</div>
-                        <div className="font-data-mono text-xs text-[#35259B] font-bold">{energyKWh.toFixed(4)} kWh</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-bold text-base text-slate-900 dark:text-white truncate" title={device.name}>
+                          {device.name}
+                        </h4>
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider border flex items-center gap-1 shrink-0 ${
+                          device.isOnline
+                            ? 'border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40'
+                            : 'border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40'
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${device.isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`}></span>
+                          {device.isOnline ? 'ESP32 Live' : 'ESP32 Offline'}
+                        </span>
                       </div>
-                      {device.powerState === 'ON' ? (
-                        <span className="font-label-caps text-[9px] px-2 py-0.5 rounded border border-green-200 text-green-600 bg-green-50 uppercase font-bold">
-                          Active
+
+                      {/* Real-time watts */}
+                      <div className="flex items-baseline gap-1.5 mt-1 mb-1">
+                        <span className={`font-mono text-xl font-extrabold ${isRunning ? 'text-[#0EA5E9]' : 'text-slate-400 dark:text-slate-600'}`}>
+                          {isRunning ? currentWatts.toFixed(1) : '0.0'}
                         </span>
-                      ) : (
-                        <span className="font-label-caps text-[9px] px-2 py-0.5 rounded border border-slate-200 text-slate-400 bg-slate-50 uppercase font-bold">
-                          Standby
-                        </span>
+                        <span className="text-xs font-bold text-slate-400">W</span>
+                      </div>
+
+                      {/* Offline notice when relay is turned on but hardware is disconnected */}
+                      {device.powerState === "ON" && !device.isOnline && (
+                        <p className="text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1 mb-2">
+                          <span className="material-symbols-outlined text-[13px]">sensors_off</span>
+                          <span>ESP32 disconnected — live watts paused</span>
+                        </p>
                       )}
+
+                      {/* Energy + status row */}
+                      <div className="flex items-center justify-between text-xs pt-1">
+                        <div>
+                          <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase">Today's Energy</div>
+                          <div className="font-mono text-xs text-[#35259B] dark:text-[#87CEEB] font-bold">{energyKWh.toFixed(4)} kWh</div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                          isRunning 
+                            ? 'border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40' 
+                            : 'border-slate-200 dark:border-slate-700 text-slate-400 bg-slate-50 dark:bg-slate-800/40'
+                        }`}>
+                          {isRunning ? 'Active' : 'Standby'}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Energy threshold bar */}
-                    <div className="mt-3 pt-2 border-t border-slate-100">
-                      <div className="flex justify-between items-center text-[9px] font-bold text-slate-400 mb-1">
-                        <span className="flex items-center gap-1">
-                          THRESHOLD
+                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex justify-between items-center text-[10px] font-bold text-slate-400 dark:text-slate-500 mb-1.5">
+                        <span className="flex items-center gap-1 uppercase">
+                          Limit
                           <button
                             type="button"
                             onClick={() => {
                               setEditingThresholdDevice(device);
                               setThresholdInput(device.powerLimit || 2.5);
                             }}
-                            className="text-slate-400 hover:text-[#0EA5E9] transition-colors p-0.5 rounded hover:bg-slate-100"
+                            className="text-slate-400 hover:text-[#0EA5E9] transition-colors p-0.5 rounded"
                             title="Edit Energy Threshold"
                           >
                             <span className="material-symbols-outlined text-[13px]">tune</span>
                           </button>
                         </span>
                         {energyThresholdKWh > 0 ? (
-                          <span className={usagePct >= 100 ? "text-red-500 font-bold" : ""}>
-                            {energyKWh.toFixed(4)} / {energyThresholdKWh} kWh ({usagePct.toFixed(0)}%)
+                          <span className={usagePct >= 100 ? "text-red-500 font-bold font-mono" : "font-mono"}>
+                            {energyKWh.toFixed(2)} / {energyThresholdKWh} kWh ({usagePct.toFixed(0)}%)
                           </span>
                         ) : (
                           <button
@@ -459,10 +579,10 @@ function Dashboard() {
                         )}
                       </div>
                       {energyThresholdKWh > 0 && (
-                        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div className="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${
-                              usagePct >= 100 ? 'bg-red-500' : usagePct > 80 ? 'bg-amber-500' : 'bg-[#35259B]'
+                              usagePct >= 100 ? 'bg-red-500' : usagePct > 80 ? 'bg-amber-500' : 'bg-gradient-to-r from-[#35259B] to-[#0EA5E9]'
                             }`}
                             style={{ width: `${usagePct}%` }}
                           />
@@ -474,32 +594,41 @@ function Dashboard() {
               })}
 
               {/* Add Device Card */}
-              <Link to="/devices" className="bg-white border border-slate-200 border-dashed rounded-2xl p-5 hover:bg-slate-50 transition-colors group flex flex-col justify-center items-center cursor-pointer shadow-sm">
-                <div className="w-10 h-10 rounded-full border border-slate-200 flex items-center justify-center text-slate-400 group-hover:text-[#0EA5E9] group-hover:border-[#0EA5E9]/50 transition-all mb-3">
-                  <span className="material-symbols-outlined">add</span>
+              <Link 
+                to="/devices" 
+                className="bg-white dark:bg-slate-900 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl p-5 hover:border-[#0EA5E9]/50 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-all group flex flex-col justify-center items-center cursor-pointer shadow-xs min-h-[160px]"
+              >
+                <div className="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-400 group-hover:text-[#0EA5E9] group-hover:border-[#0EA5E9] group-hover:scale-105 transition-all mb-2.5">
+                  <span className="material-symbols-outlined text-[24px]">add</span>
                 </div>
-                <h4 className="font-label-caps text-[10px] text-slate-400 font-bold uppercase tracking-widest group-hover:text-[#0EA5E9] transition-colors">
-                  Add Device Node
-                </h4>
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider group-hover:text-[#0EA5E9] transition-colors">
+                  Add Appliance Node
+                </span>
               </Link>
             </div>
           </section>
 
+          {/* Edit Threshold Modal */}
           {editingThresholdDevice && (
-            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-              <div className="bg-white border border-slate-200 p-8 rounded-3xl w-full max-w-md shadow-2xl">
-                <div className="flex items-center justify-between mb-8">
+            <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 rounded-3xl w-full max-w-md shadow-2xl transition-all">
+                <div className="flex items-center justify-between mb-6">
                   <div>
-                    <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Set Energy Threshold</h2>
-                    <p className="text-xs text-slate-400 mt-1">{editingThresholdDevice.name}</p>
+                    <h2 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">Set Energy Threshold</h2>
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{editingThresholdDevice.name}</p>
                   </div>
-                  <button onClick={() => setEditingThresholdDevice(null)} className="text-slate-400 hover:text-slate-700 transition-colors">
-                    <span className="material-symbols-outlined">close</span>
+                  <button 
+                    onClick={() => setEditingThresholdDevice(null)} 
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[20px]">close</span>
                   </button>
                 </div>
-                <form onSubmit={handleSaveThreshold} className="flex flex-col gap-6">
+                <form onSubmit={handleSaveThreshold} className="flex flex-col gap-5">
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 mb-2 tracking-wider">DAILY ENERGY LIMIT (kWh)</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-400 mb-2 tracking-wider uppercase">
+                      Daily Energy Limit (kWh)
+                    </label>
                     <input
                       type="number"
                       step="any"
@@ -507,20 +636,27 @@ function Dashboard() {
                       required
                       value={thresholdInput}
                       onChange={e => setThresholdInput(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-800 focus:border-[#0EA5E9] focus:ring-1 focus:ring-[#0EA5E9] outline-none transition-all font-mono"
-                      placeholder="e.g. 0.02 or 1.5"
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-3.5 text-slate-900 dark:text-white focus:border-[#0EA5E9] focus:ring-1 focus:ring-[#0EA5E9] outline-none transition-all font-mono text-sm"
+                      placeholder="e.g. 1.5 or 5.0"
                     />
-                    <p className="text-[11px] text-slate-400 mt-2">
-                      When this appliance reaches this threshold, the server automatically commands the relay to turn OFF and sends an SMS to your registered phone.
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
+                      When this appliance reaches its threshold, the server automatically triggers the relay to disconnect and delivers an instant alert notification.
                     </p>
                   </div>
 
-                  <div className="flex justify-end gap-4 mt-4 pt-6 border-t border-slate-100">
-                    <button type="button" onClick={() => setEditingThresholdDevice(null)} className="px-6 py-3 rounded-full text-slate-400 font-bold tracking-wider hover:bg-slate-100 transition-colors text-xs">
-                      CANCEL
+                  <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                    <button 
+                      type="button" 
+                      onClick={() => setEditingThresholdDevice(null)} 
+                      className="px-5 py-2.5 rounded-xl text-slate-500 dark:text-slate-400 font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-xs uppercase"
+                    >
+                      Cancel
                     </button>
-                    <button type="submit" className="px-8 py-3 rounded-full bg-gradient-to-r from-[#35259B] to-[#0EA5E9] text-white font-bold tracking-wider hover:opacity-90 transition-all shadow-md shadow-sky-500/10 text-xs">
-                      SAVE THRESHOLD
+                    <button 
+                      type="submit" 
+                      className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#35259B] via-[#2143B8] to-[#0EA5E9] text-white font-bold tracking-wider hover:opacity-95 transition-all shadow-md shadow-sky-500/20 text-xs uppercase"
+                    >
+                      Save Limit
                     </button>
                   </div>
                 </form>

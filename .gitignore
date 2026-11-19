@@ -30,3 +30,7 @@ frontend/node_modules/.cache/
 
 # Embedded repos
 watwisebackend-repo/
+
+# Agents & local documents
+.agents/
+*.docx

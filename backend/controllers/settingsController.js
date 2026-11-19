@@ -12,6 +12,11 @@ const getSettings = async (req, res) => {
       return res.status(404).json({ message: "User not found." });
     }
 
+    const rate =
+      Number.isFinite(user.ratePerKWh) && user.ratePerKWh >= 0
+        ? user.ratePerKWh
+        : 8;
+
     return res.status(200).json({
       user: {
         id: user._id,
@@ -19,7 +24,9 @@ const getSettings = async (req, res) => {
         email: user.email,
         mobile: user.mobile || user.mobileNumber || "",
         role: user.role,
+        ratePerKWh: rate,
       },
+      ratePerKWh: rate,
       sms: getSmsConfiguration(),
     });
   } catch (error) {
@@ -64,6 +71,13 @@ const updateProfile = async (req, res) => {
       user.mobileNumber = normalizedMobile;
     }
 
+    if (req.body.ratePerKWh !== undefined) {
+      const parsedRate = Number(req.body.ratePerKWh);
+      if (Number.isFinite(parsedRate) && parsedRate >= 0) {
+        user.ratePerKWh = Number(parsedRate.toFixed(2));
+      }
+    }
+
     await user.save();
     return res.status(200).json({
       message: "Profile updated successfully.",
@@ -73,11 +87,48 @@ const updateProfile = async (req, res) => {
         email: user.email,
         mobile: user.mobile || "",
         role: user.role,
+        ratePerKWh: user.ratePerKWh !== undefined ? user.ratePerKWh : 8,
       },
     });
   } catch (error) {
     console.error("Update profile error:", error);
     return res.status(500).json({ message: "Unable to update profile." });
+  }
+};
+
+const updateTariffRate = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    const { ratePerKWh } = req.body;
+    const parsedRate = Number(ratePerKWh);
+    if (!Number.isFinite(parsedRate) || parsedRate < 0) {
+      return res.status(400).json({
+        message: "Electricity tariff rate must be a valid non-negative number.",
+      });
+    }
+
+    user.ratePerKWh = Number(parsedRate.toFixed(2));
+    await user.save();
+
+    return res.status(200).json({
+      message: `Electricity tariff rate updated to ₹${user.ratePerKWh} / kWh.`,
+      ratePerKWh: user.ratePerKWh,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        mobile: user.mobile || "",
+        role: user.role,
+        ratePerKWh: user.ratePerKWh,
+      },
+    });
+  } catch (error) {
+    console.error("Update tariff error:", error);
+    return res.status(500).json({ message: "Unable to update tariff rate." });
   }
 };
 
@@ -161,6 +212,7 @@ const sendTestSms = async (req, res) => {
 module.exports = {
   getSettings,
   updateProfile,
+  updateTariffRate,
   updateSmsConfig,
   sendTestSms,
 };

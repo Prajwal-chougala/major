@@ -103,7 +103,7 @@ function AuthPage() {
         {/* Header Logo */}
         <div className="flex items-center gap-3">
           <img
-            alt="Watwise Logo"
+            alt="WattWise Logo"
             className="h-7 w-auto object-contain"
             src="/logo.jpg"
           />
@@ -521,7 +521,7 @@ function AuthPage() {
             {/* Float details indicator */}
             <div className="absolute top-1/4 right-3 bg-[#1C2426]/95 border border-white/15 rounded-xl p-3 shadow-xl flex flex-col gap-0.5 max-w-[130px] backdrop-blur-md transform rotate-3 translate-x-12 group-hover:translate-x-0 transition-transform duration-500 ease-out pointer-events-none">
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Est. Saving</span>
-              <span className="text-base font-extrabold text-green-400 font-mono">$142.50</span>
+              <span className="text-base font-extrabold text-green-400 font-mono">₹ 1,180.00</span>
               <span className="text-[8px] font-bold text-slate-500 uppercase tracking-wider">12% vs last month</span>
             </div>
           </div>

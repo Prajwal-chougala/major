@@ -52,6 +52,12 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+
+    ratePerKWh: {
+      type: Number,
+      default: 8,
+      min: 0,
+    },
   },
   {
     timestamps: true,
