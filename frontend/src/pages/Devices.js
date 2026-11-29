@@ -620,16 +620,16 @@ function Devices() {
                             SENSOR TELEMETRY:
                           </span>
                           <span className="font-mono bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                            ⚡ {device.voltage ? Number(device.voltage).toFixed(1) : '230.0'} V
+                            ⚡ {device.voltage !== null && device.voltage !== undefined ? Number(device.voltage).toFixed(1) : '0.0'} V
                           </span>
                           <span className="font-mono bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
                             🔌 {currentPower > 0 && device.current ? Number(device.current).toFixed(2) : '0.00'} A
                           </span>
                           <span className="font-mono bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                            🌊 {device.frequency ? Number(device.frequency).toFixed(1) : '50.0'} Hz
+                            🌊 {device.frequency !== null && device.frequency !== undefined ? Number(device.frequency).toFixed(1) : '0.0'} Hz
                           </span>
                           <span className="font-mono bg-white dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200">
-                            🎯 PF: {device.powerFactor !== null && device.powerFactor !== undefined ? Number(device.powerFactor).toFixed(2) : '1.00'}
+                            🎯 PF: {device.powerFactor !== null && device.powerFactor !== undefined ? Number(device.powerFactor).toFixed(2) : '0.00'}
                           </span>
                         </div>
                       )}

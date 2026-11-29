@@ -193,8 +193,8 @@ const getDashboard = async (req, res) => {
         ratePerKWh: userRate || 8,
         voltage: isHardwareActive && latestReading ? Number(latestReading.voltage || 0) : 0,
         current: isHardwareActive && latestReading ? Number(latestReading.current || 0) : 0,
-        frequency: isHardwareActive && latestReading && latestReading.frequency ? Number(latestReading.frequency) : (isHardwareActive ? 50.0 : 0),
-        powerFactor: isHardwareActive && latestReading && latestReading.powerFactor ? Number(latestReading.powerFactor) : (isHardwareActive ? 1.0 : 0),
+        frequency: isHardwareActive && latestReading && latestReading.frequency !== null && latestReading.frequency !== undefined ? Number(latestReading.frequency) : 0,
+        powerFactor: isHardwareActive && latestReading && latestReading.powerFactor !== null && latestReading.powerFactor !== undefined ? Number(latestReading.powerFactor) : 0,
         lastSeen: device.lastSeen,
         rawReading: latestReading,
       });
@@ -261,9 +261,9 @@ const getDashboard = async (req, res) => {
       ),
 
       latestVoltage: latestSystemReading ? Number(latestSystemReading.voltage || 0) : 0,
-      latestFrequency: latestSystemReading && latestSystemReading.frequency ? Number(latestSystemReading.frequency) : (latestSystemReading ? 50.0 : 0),
+      latestFrequency: latestSystemReading && latestSystemReading.frequency !== null && latestSystemReading.frequency !== undefined ? Number(latestSystemReading.frequency) : 0,
       latestCurrent: latestSystemReading ? Number(latestSystemReading.current || 0) : 0,
-      latestPowerFactor: latestSystemReading && latestSystemReading.powerFactor ? Number(latestSystemReading.powerFactor) : (latestSystemReading ? 1.0 : 0),
+      latestPowerFactor: latestSystemReading && latestSystemReading.powerFactor !== null && latestSystemReading.powerFactor !== undefined ? Number(latestSystemReading.powerFactor) : 0,
 
       devices: deviceSummaries,
     });

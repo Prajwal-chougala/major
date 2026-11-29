@@ -31,11 +31,11 @@ const ingestReading = async (req, res) => {
       const parsedCurrent = parseNumber(current);
       if (
         (voltage !== undefined &&
-          (parsedVoltage === null || parsedVoltage <= 0)) ||
+          (parsedVoltage === null || parsedVoltage < 0)) ||
         (current !== undefined && (parsedCurrent === null || parsedCurrent < 0))
       ) {
         return res.status(400).json({
-          message: "Voltage must be positive and current must be non-negative.",
+          message: "Voltage and current must be non-negative.",
         });
       }
 
@@ -51,9 +51,9 @@ const ingestReading = async (req, res) => {
     ) {
       voltage = Number(voltage);
       current = Number(current);
-      if (voltage <= 0 || current < 0) {
+      if (voltage < 0 || current < 0) {
         return res.status(400).json({
-          message: "Voltage must be positive and current must be non-negative.",
+          message: "Voltage and current must be non-negative.",
         });
       }
       power = Number((voltage * current).toFixed(2));
@@ -69,7 +69,7 @@ const ingestReading = async (req, res) => {
     if (
       (energy !== undefined && (parsedEnergy === null || parsedEnergy < 0)) ||
       (frequency !== undefined &&
-        (parsedFrequency === null || parsedFrequency <= 0)) ||
+        (parsedFrequency === null || parsedFrequency < 0)) ||
       (powerFactor !== undefined &&
         (parsedPowerFactor === null ||
           parsedPowerFactor < 0 ||
@@ -77,7 +77,7 @@ const ingestReading = async (req, res) => {
     ) {
       return res.status(400).json({
         message:
-          "Energy must be non-negative, frequency must be positive, and power factor must be between 0 and 1.",
+          "Energy and frequency must be non-negative, and power factor must be between 0 and 1.",
       });
     }
 

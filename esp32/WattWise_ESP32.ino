@@ -107,6 +107,24 @@ bool readSensor(float &voltage, float &current, float &power,
       "[PZEM] V=%.2f V, I=%.3f A, P=%.2f W, E=%.3f, F=%.2f Hz, PF=%.2f\n",
       voltage, current, power, energy, frequency, powerFactor);
 
+  // If main AC supply is turned OFF while ESP32 is powered via USB,
+  // PZEM-004T returns V=nan with I=0/nan and P=0/nan. Report 0s so the
+  // dashboard immediately drops to 0 W / 0 V instead of holding stale values.
+  const bool noAcSupply =
+      (!isfinite(voltage) || voltage == 0.0f) &&
+      (!isfinite(current) || current == 0.0f) &&
+      (!isfinite(power) || power == 0.0f);
+  if (noAcSupply) {
+    voltage = 0.0f;
+    current = 0.0f;
+    power = 0.0f;
+    energy = NAN;
+    frequency = 0.0f;
+    powerFactor = 0.0f;
+    Serial.println("[PZEM] Main AC supply OFF (0 V / 0 W) — reporting zero telemetry.");
+    return true;
+  }
+
   if (!isReadingPlausible(voltage, current, power, frequency, powerFactor)) {
     Serial.println(
         "[PZEM] Corrupted or out-of-range reading (UART noise/loose wiring).");
@@ -145,7 +163,7 @@ void sendReading() {
   if (isfinite(energy) && energy >= 0.0f) {
     reading["energy"] = energy;
   }
-  if (isfinite(frequency) && frequency > 0.0f) {
+  if (isfinite(frequency) && frequency >= 0.0f) {
     reading["frequency"] = frequency;
   }
   if (isfinite(powerFactor) && powerFactor >= 0.0f && powerFactor <= 1.0f) {
