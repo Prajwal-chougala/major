@@ -334,7 +334,7 @@ function Devices() {
                     <div className="relative">
                       <input 
                         type="number" 
-                        step="0.1" 
+                        step="any" 
                         min="0" 
                         max="1000"
                         value={editThreshold} 

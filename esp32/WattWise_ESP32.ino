@@ -66,6 +66,16 @@ bool connectToWifi() {
   return false;
 }
 
+bool isReadingPlausible(float voltage, float current, float power,
+                        float frequency, float powerFactor) {
+  if (!isfinite(voltage) || voltage < 50.0f || voltage > 300.0f) return false;
+  if (!isfinite(current) || current < 0.0f || current > 100.0f) return false;
+  if (!isfinite(power) || power < 0.0f || power > 25000.0f) return false;
+  if (isfinite(frequency) && (frequency < 40.0f || frequency > 70.0f)) return false;
+  if (isfinite(powerFactor) && (powerFactor < 0.0f || powerFactor > 1.0f)) return false;
+  return true;
+}
+
 bool readSensor(float &voltage, float &current, float &power,
                 float &energy, float &frequency, float &powerFactor) {
   voltage = pzem.voltage();
@@ -75,24 +85,31 @@ bool readSensor(float &voltage, float &current, float &power,
   frequency = pzem.frequency();
   powerFactor = pzem.pf();
 
+  // If the very first Modbus read timed out or had a UART glitch on voltage(),
+  // current()/pf() often succeed milliseconds later and populate the PZEM cache.
+  if (!isfinite(voltage) || voltage <= 0.0f) {
+    voltage = pzem.voltage();
+  }
+  if (!isReadingPlausible(voltage, current, power, frequency, powerFactor)) {
+    while (Serial2.available()) {
+      Serial2.read();
+    }
+    delay(250);
+    voltage = pzem.voltage();
+    current = pzem.current();
+    power = pzem.power();
+    energy = pzem.energy();
+    frequency = pzem.frequency();
+    powerFactor = pzem.pf();
+  }
+
   Serial.printf(
       "[PZEM] V=%.2f V, I=%.3f A, P=%.2f W, E=%.3f, F=%.2f Hz, PF=%.2f\n",
       voltage, current, power, energy, frequency, powerFactor);
 
-  if (!isfinite(voltage) || !isfinite(current) || !isfinite(power) ||
-      voltage <= 0.0f || current < 0.0f || power < 0.0f) {
-    if (!isfinite(voltage) || voltage <= 0.0f) {
-      Serial.println(
-          "[PZEM] Voltage invalid: check meter supply, UART wiring, and PZEM communication.");
-    }
-    if (!isfinite(current) || current < 0.0f) {
-      Serial.println(
-          "[PZEM] Current invalid: check meter communication and current-sensor wiring.");
-    }
-    if (!isfinite(power) || power < 0.0f) {
-      Serial.println(
-          "[PZEM] Power invalid: check meter communication and measurement wiring.");
-    }
+  if (!isReadingPlausible(voltage, current, power, frequency, powerFactor)) {
+    Serial.println(
+        "[PZEM] Corrupted or out-of-range reading (UART noise/loose wiring).");
     Serial.println("[PZEM] Reading was not uploaded.");
     return false;
   }
@@ -118,7 +135,7 @@ void sendReading() {
     return;
   }
 
-  http.setTimeout(8000);
+  http.setTimeout(15000);
   http.addHeader("Content-Type", "application/json");
   http.addHeader("x-api-key", DEVICE_API_KEY);
   DynamicJsonDocument reading(384);
@@ -155,7 +172,7 @@ void syncRelayWithServer() {
     return;
   }
 
-  http.setTimeout(8000);
+  http.setTimeout(15000);
   http.addHeader("x-api-key", DEVICE_API_KEY);
   const int status = http.GET();
   if (status == HTTP_CODE_OK) {
